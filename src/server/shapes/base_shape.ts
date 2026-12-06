@@ -90,6 +90,85 @@ export function cubeParticles(min: Vector3, size = 1): OutlineParticle[] {
     return edges.flatMap(([a, b]) => lineParticles(corners[a], corners[b]));
 }
 
+const FACE_VERTICAL_PARTICLE = "wedit:selection_face_vertical";
+const FACE_HORIZONTAL_PARTICLE = "wedit:selection_face_horizontal";
+/** Largest side length of a single face tile. Bigger faces are split so the tiles don't get culled. */
+const MAX_FACE_TILE = 16;
+/** How far faces are pushed outwards so they don't z-fight with block surfaces. */
+const FACE_OFFSET = 0.01;
+
+function splitSpan(start: number, length: number): [center: number, size: number][] {
+    const count = Math.max(Math.ceil(length / MAX_FACE_TILE), 1);
+    const size = length / count;
+    return Array.from({ length: count }, (_, i) => [start + size * (i + 0.5), size]);
+}
+
+/**
+ * Creates the particles that fill the faces of a box with a translucent tint.
+ * @param min The minimum corner of the box
+ * @param max The maximum corner of the box
+ */
+export function boxFaceParticles(min: Vector3, max: Vector3): OutlineParticle[] {
+    const lo = Vector.from(min).sub(FACE_OFFSET);
+    const hi = Vector.from(max).add(FACE_OFFSET);
+    const size = hi.sub(lo);
+    const particles: OutlineParticle[] = [];
+
+    // Top and bottom faces
+    for (const [cx, sx] of splitSpan(lo.x, size.x))
+        for (const [cz, sz] of splitSpan(lo.z, size.z))
+            for (const y of [lo.y, hi.y]) {
+                const variables = new MolangVariableMap();
+                variables.setFloat("variable.face_size_x", sx);
+                variables.setFloat("variable.face_size_z", sz);
+                particles.push([FACE_HORIZONTAL_PARTICLE, new Vector(cx, y, cz), variables]);
+            }
+
+    // Side faces
+    const sides: [normal: Vector, fixed: "x" | "z", along: "x" | "z"][] = [
+        [new Vector(1, 0, 0), "x", "z"],
+        [new Vector(0, 0, 1), "z", "x"],
+    ];
+    for (const [normal, fixed, along] of sides)
+        for (const [ca, sa] of splitSpan(lo[along], size[along]))
+            for (const [cy, sy] of splitSpan(lo.y, size.y))
+                for (const f of [lo[fixed], hi[fixed]]) {
+                    const variables = new MolangVariableMap();
+                    variables.setFloat("variable.face_width", sa);
+                    variables.setFloat("variable.face_height", sy);
+                    variables.setFloat("variable.face_normal_x", normal.x);
+                    variables.setFloat("variable.face_normal_z", normal.z);
+                    const pos = fixed === "x" ? new Vector(f, cy, ca) : new Vector(ca, cy, f);
+                    particles.push([FACE_VERTICAL_PARTICLE, pos, variables]);
+                }
+
+    return particles;
+}
+
+/**
+ * Creates the particles that draw a box: its twelve edges as lines and its faces tinted.
+ * @param min The minimum corner of the box
+ * @param max The maximum corner of the box
+ */
+export function boxParticles(min: Vector3, max: Vector3): OutlineParticle[] {
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new Vector(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z));
+    const edges: [number, number][] = [
+        [0, 1],
+        [2, 3],
+        [4, 5],
+        [6, 7],
+        [0, 2],
+        [1, 3],
+        [4, 6],
+        [5, 7],
+        [0, 4],
+        [1, 5],
+        [2, 6],
+        [3, 7],
+    ];
+    return [...edges.flatMap(([a, b]) => lineParticles(corners[a], corners[b])), ...boxFaceParticles(min, max)];
+}
+
 /**
  * A base shape class for generating blocks in a variety of formations.
  */
