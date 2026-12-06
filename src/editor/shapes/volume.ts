@@ -1,5 +1,5 @@
 import { BlockVolumeBase } from "@minecraft/server";
-import { Shape } from "server/shapes/base_shape.js";
+import { OutlineParticle, Shape } from "server/shapes/base_shape.js";
 import { Vector } from "@notbeer-api";
 
 export class VolumeShape extends Shape {
@@ -23,7 +23,7 @@ export class VolumeShape extends Shape {
 
     protected prepGeneration() {}
 
-    protected getOutline(): [string, Vector][] {
+    protected getOutline(): OutlineParticle[] {
         const min = Vector.from(this.volume.getMin());
         const max = Vector.from(this.volume.getMax()).add(1);
 

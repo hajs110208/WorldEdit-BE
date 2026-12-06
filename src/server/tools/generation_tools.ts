@@ -1,4 +1,4 @@
-import { Player, Vector3, system } from "@minecraft/server";
+import { Player, system } from "@minecraft/server";
 import { PlayerUtil } from "@modules/player_util";
 import { RawText, Server, Vector, axis, regionBounds } from "@notbeer-api";
 import { plotCurve, plotLine } from "server/commands/region/paths_func";
@@ -10,13 +10,16 @@ import { Jobs } from "@modules/jobs";
 import { SphereShape } from "server/shapes/sphere";
 import { CylinderShape } from "server/shapes/cylinder";
 import { PyramidShape } from "server/shapes/pyramid";
+import { lineParticles, OutlineParticle } from "server/shapes/base_shape";
 import { HotbarUI } from "@modules/hotbar_ui";
 
-function trySpawnParticle(player: Player, type: string, location: Vector3) {
-    try {
-        player.spawnParticle(type, location);
-    } catch {
-        /* pass */
+function spawnOutline(player: Player, particles: OutlineParticle[]) {
+    for (const [id, location, variables] of particles) {
+        try {
+            player.spawnParticle(id, location, variables);
+        } catch {
+            /* pass */
+        }
     }
 }
 
@@ -112,16 +115,7 @@ class DrawLineTool extends GeneratorTool {
         const length = lineEnd.sub(lineStart).length;
         if (length > 32) lineStart = lineEnd.add(lineStart.sub(lineEnd).normalized().mul(32)).floor();
 
-        for (const point of plotLine(lineStart, lineEnd)) {
-            trySpawnParticle(player, "wedit:selection_draw", point);
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [1, 0, 0]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [0, 1, 0]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [1, 1, 0]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [0, 0, 1]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [1, 0, 1]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [0, 1, 1]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [1, 1, 1]));
-        }
+        spawnOutline(player, lineParticles(lineStart.add(0.5), lineEnd.add(0.5)));
     }
 
     useOn = this.commonUse;
@@ -185,16 +179,11 @@ class DrawCurveTool extends GeneratorTool {
         if (!points.length || !Vector.equals(points[points.length - 1], nextPoint)) points.push(nextPoint);
         points.unshift(this.getFirstPos(session));
 
-        for (const point of plotCurve(points)) {
-            trySpawnParticle(player, "wedit:selection_draw", point);
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [1, 0, 0]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [0, 1, 0]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [1, 1, 0]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [0, 0, 1]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [1, 0, 1]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [0, 1, 1]));
-            trySpawnParticle(player, "wedit:selection_draw", Vector.add(point, [1, 1, 1]));
-        }
+        const curve = Array.from(plotCurve(points)).map((point) => Vector.from(point).add(0.5));
+        spawnOutline(
+            player,
+            curve.flatMap((point, i) => (i ? lineParticles(curve[i - 1], point) : []))
+        );
     }
 
     useOn = this.commonUse;
@@ -229,14 +218,18 @@ class DrawSphereTool extends GeneratorTool {
             [new Vector(1, 0, 0), "y"],
             [new Vector(0, 1, 0), "z"],
         ];
-        const resolution = snap(Math.min(radius * 2 * Math.PI, 36), 4);
+        const resolution = Math.max(snap(Math.min(radius * 2 * Math.PI, 36), 4), 8);
 
         for (const [vec, axis] of axes) {
+            const circle: Vector[] = [];
             for (let i = 0; i < resolution; i++) {
-                let point: Vector = vec.rotate((i / resolution) * 360, axis);
-                point = point.mul(radius).add(center).add(0.5);
-                trySpawnParticle(player, "wedit:selection_draw", point);
+                const point: Vector = vec.rotate((i / resolution) * 360, axis);
+                circle.push(point.mul(radius).add(center).add(0.5));
             }
+            spawnOutline(
+                player,
+                circle.flatMap((point, i) => lineParticles(point, circle[(i + 1) % circle.length]))
+            );
         }
     }
 

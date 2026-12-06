@@ -1,5 +1,5 @@
 import { Block, BlockVolume, Dimension, Vector3 } from "@minecraft/server";
-import { Shape } from "./base_shape";
+import { OutlineParticle, Shape } from "./base_shape";
 import { Vector, VectorSet } from "@notbeer-api";
 import { plotCurve, plotTriangle, Spline, TensionVector } from "server/commands/region/paths_func";
 import { Jobs } from "@modules/jobs";
@@ -100,37 +100,29 @@ export class LoftShape extends Shape {
     public getOutline() {
         this.start = new Vector(Infinity, Infinity, Infinity);
         this.end = new Vector(-Infinity, -Infinity, -Infinity);
-        const particles = [];
+        const particles: OutlineParticle[] = [];
 
         const maxCurvePoints = this.curves.reduce((max, curve) => Math.max(max, curve.length), 0);
         const curveSamples = this.curves.map((curve) => Array.from(plotCurve(curve, { precision: 2, plotLines: false })));
 
-        for (const curve of curveSamples)
-            particles.push(
-                ...this.drawLine(
-                    curve.map((point) => point.add(0.5)),
-                    false,
-                    true
-                )
-            );
+        const lines: Vector[][] = curveSamples.map((curve) => curve.map((point) => point.add(0.5)));
         if (curveSamples.length > 1)
             for (let i = 0; i < maxCurvePoints; i++)
-                particles.push(
-                    ...this.drawLine(
-                        Array.from(
-                            plotCurve(
-                                curveSamples.map((c) => LoftShape.sampleCurve(c, i / Math.max(maxCurvePoints - 1, 1))),
-                                { precision: 2, plotLines: false }
-                            )
-                        ).map((point) => point.add(0.5)),
-                        false,
-                        true
-                    )
+                lines.push(
+                    Array.from(
+                        plotCurve(
+                            curveSamples.map((c) => LoftShape.sampleCurve(c, i / Math.max(maxCurvePoints - 1, 1))),
+                            { precision: 2, plotLines: false }
+                        )
+                    ).map((point) => point.add(0.5))
                 );
 
-        for (const [, loc] of particles) {
-            this.start = this.start.min(loc);
-            this.end = this.end.max(loc);
+        for (const line of lines) {
+            particles.push(...this.drawLine(line));
+            for (const point of line) {
+                this.start = this.start.min(point);
+                this.end = this.end.max(point);
+            }
         }
 
         return particles;

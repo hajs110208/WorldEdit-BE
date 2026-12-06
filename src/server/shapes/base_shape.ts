@@ -1,4 +1,4 @@
-import { Block, BlockVolume, BlockVolumeBase, Dimension, ListBlockVolume, Player, Vector3 } from "@minecraft/server";
+import { Block, BlockVolume, BlockVolumeBase, Dimension, ListBlockVolume, MolangVariableMap, Player, Vector3 } from "@minecraft/server";
 import { assertCanBuildWithin } from "@modules/assert.js";
 import { Mask } from "@modules/mask.js";
 import { Pattern } from "@modules/pattern.js";
@@ -33,6 +33,63 @@ export type shapeGenVars = {
 
 // const shapeCache: Record<string, BlockVolumeBase[]> = {};
 
+/** A particle to spawn: its id, its location, and optional Molang variables. */
+export type OutlineParticle = [id: string, location: Vector, variables?: MolangVariableMap];
+
+const LINE_PARTICLE = "wedit:selection_line";
+/** Longest stretch of line a single particle covers. Longer lines are split so they don't get culled. */
+const MAX_LINE_SEGMENT = 8;
+/** Extra length added to each end of a line so that lines meeting at a corner close up. */
+const LINE_OVERHANG = 0.02;
+
+/**
+ * Creates the particles needed to draw a straight line between two points.
+ */
+export function lineParticles(a: Vector, b: Vector): OutlineParticle[] {
+    const delta = b.sub(a);
+    const length = delta.length;
+    if (length < 1e-4) return [];
+
+    const dir = delta.normalized();
+    const segments = Math.ceil(length / MAX_LINE_SEGMENT);
+    const segmentLength = length / segments;
+
+    const particles: OutlineParticle[] = [];
+    for (let i = 0; i < segments; i++) {
+        const variables = new MolangVariableMap();
+        variables.setFloat("variable.line_length", segmentLength + LINE_OVERHANG * 2);
+        variables.setFloat("variable.line_dir_x", dir.x);
+        variables.setFloat("variable.line_dir_y", dir.y);
+        variables.setFloat("variable.line_dir_z", dir.z);
+        particles.push([LINE_PARTICLE, a.add(dir.mul(segmentLength * (i + 0.5))), variables]);
+    }
+    return particles;
+}
+
+/**
+ * Creates the particles that draw the edges of a cube.
+ * @param min The minimum corner of the cube
+ * @param size The side length of the cube
+ */
+export function cubeParticles(min: Vector3, size = 1): OutlineParticle[] {
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new Vector(min.x + (i & 1 ? size : 0), min.y + (i & 2 ? size : 0), min.z + (i & 4 ? size : 0)));
+    const edges: [number, number][] = [
+        [0, 1],
+        [2, 3],
+        [4, 5],
+        [6, 7],
+        [0, 2],
+        [1, 3],
+        [4, 6],
+        [5, 7],
+        [0, 4],
+        [1, 5],
+        [2, 6],
+        [3, 7],
+    ];
+    return edges.flatMap(([a, b]) => lineParticles(corners[a], corners[b]));
+}
+
 /**
  * A base shape class for generating blocks in a variety of formations.
  */
@@ -43,7 +100,7 @@ export abstract class Shape {
 
     protected shapeCacheKey: string;
 
-    protected outlineCache: [string, Vector][];
+    protected outlineCache: OutlineParticle[];
 
     private genVars: shapeGenVars;
 
@@ -72,7 +129,7 @@ export abstract class Shape {
     /**
      * Generates a list of particles that when displayed, shows the shape.
      */
-    protected abstract getOutline(): [string, Vector][];
+    protected abstract getOutline(): OutlineParticle[];
 
     /**
      * Deduces what kind of chunk is being processed.
@@ -88,9 +145,9 @@ export abstract class Shape {
 
     public draw(player: Player, loc: Vector3, isLocal = false) {
         try {
-            for (const [id, pos] of (this.outlineCache = this.outlineCache ?? this.getOutline())) {
+            for (const [id, pos, variables] of (this.outlineCache = this.outlineCache ?? this.getOutline())) {
                 try {
-                    (isLocal ? player : player.dimension).spawnParticle(id, pos.add(loc));
+                    (isLocal ? player : player.dimension).spawnParticle(id, pos.add(loc), variables);
                 } catch {
                     /* pass */
                 }
@@ -134,38 +191,26 @@ export abstract class Shape {
         }
     }
 
-    protected drawLine(vertices: Vector[], closedLoop = false, verticesOnly = false): [string, Vector][] {
+    protected drawLine(vertices: Vector[], closedLoop = false): OutlineParticle[] {
         const edges = vertices.map((_, i) => [i, (i + 1) % vertices.length] as [number, number]);
         if (!closedLoop) edges.splice(edges.length - 1, 1);
-        return this.drawShape(vertices, edges, verticesOnly);
+        return this.drawShape(vertices, edges);
     }
 
-    protected drawShape(vertices: Vector[], edges: [number, number][], verticesOnly = false): [string, Vector][] {
-        const edgePoints: Vector[] = [];
-        if (!verticesOnly) {
-            for (const edge of edges) {
-                const [a, b] = [vertices[edge[0]], vertices[edge[1]]];
-                const resolution = Math.min(Math.floor(b.sub(a).length), 16);
-                for (let i = 1; i < resolution; i++) {
-                    const t = i / resolution;
-                    edgePoints.push(a.lerp(b, t));
-                }
-            }
-        }
-        return vertices.concat(edgePoints).map((v) => ["wedit:selection_draw", v]);
+    protected drawShape(vertices: Vector[], edges: [number, number][]): OutlineParticle[] {
+        return edges.flatMap(([a, b]) => lineParticles(vertices[a], vertices[b]));
     }
 
-    protected drawCircle(center: Vector, radius: number, axis: "x" | "y" | "z"): [string, Vector][] {
+    protected drawCircle(center: Vector, radius: number, axis: "x" | "y" | "z"): OutlineParticle[] {
         const vec = axis === "x" ? new Vector(0, 1, 0) : axis === "y" ? new Vector(1, 0, 0) : new Vector(0, 1, 0);
-        const resolution = snap(Math.min(radius * 2 * Math.PI, 36), 4);
+        const resolution = Math.max(snap(Math.min(radius * 2 * Math.PI, 36), 4), 8);
 
-        const points: [string, Vector][] = [];
+        const points: Vector[] = [];
         for (let i = 0; i < resolution; i++) {
-            let point: Vector = vec.rotate((i / resolution) * 360, axis);
-            point = point.mul(radius).add(center).add(0.5);
-            points.push(["wedit:selection_draw", point]);
+            const point: Vector = vec.rotate((i / resolution) * 360, axis);
+            points.push(point.mul(radius).add(center).add(0.5));
         }
-        return points;
+        return this.drawLine(points, true);
     }
 
     /**

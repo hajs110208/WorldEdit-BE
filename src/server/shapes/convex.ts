@@ -1,5 +1,5 @@
 import { Player, Vector3 } from "@minecraft/server";
-import { Shape, shapeGenOptions, shapeGenVars } from "./base_shape.js";
+import { OutlineParticle, Shape, shapeGenOptions, shapeGenVars } from "./base_shape.js";
 import { regionBounds, regionSize, Vector } from "@notbeer-api";
 import { isPointInsideHull, isPointInsideHull2D, QuickHull } from "@modules/extern/quickhull3d/quickhull.js";
 import { plotCurve } from "server/commands/region/paths_func.js";
@@ -12,7 +12,7 @@ export class ConvexShape extends Shape {
     private max: Vector3;
 
     private curveTick = 0;
-    private curveParticles: [string, Vector][] = [];
+    private curveParticles: OutlineParticle[] = [];
 
     protected customHollow = true;
 
@@ -34,7 +34,7 @@ export class ConvexShape extends Shape {
     }
 
     public getOutline() {
-        const particles = [];
+        const particles: OutlineParticle[] = [];
 
         if (this.drawCurve) {
             const points = Array.from(plotCurve(this.points))
