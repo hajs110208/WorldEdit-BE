@@ -5,7 +5,7 @@
 			"identifier": "wedit:selection_face_vertical",
 			"basic_render_parameters": {
 				"material": "particles_blend",
-				"texture": "textures/particle/particles"
+				"texture": "textures/particle/selection_solid"
 			}
 		},
 		"components": {
@@ -34,16 +34,10 @@
 					]
 				},
 				"uv": {
-					"texture_width": 16,
-					"texture_height": 16,
-					"uv": [
-						5,
-						11
-					],
-					"uv_size": [
-						1,
-						1
-					]
+					"texture_width": 4,
+					"texture_height": 4,
+					"uv": [1, 1],
+					"uv_size": [2, 2]
 				}
 			},
 			"minecraft:particle_appearance_tinting": {
